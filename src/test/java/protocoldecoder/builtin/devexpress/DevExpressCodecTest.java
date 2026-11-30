@@ -162,4 +162,56 @@ class DevExpressCodecTest {
                 .statusCode(200).responseBody("0|/*DX*/({'id':0,'result':function(){return 1;}})").build();
         assertTrue(docs(js).isEmpty());
     }
+
+    static MessageContext resp(String body) {
+        return MessageContext.builder(MessageKind.RESPONSE).method("POST").url("https://app.example.com/Orders.aspx")
+                .statusCode(200).responseHeader("Content-Type", "text/html").responseBody(body).build();
+    }
+
+    @Test
+    void jsOnlyLiteralSyntaxDecodes() throws Exception {
+        // Escapes and constructs a browser evaluates but Gson's lenient JSON mode rejects.
+        String body = "s/*DX*/({'result':{'html':'\\x3ctable id=\"ctl00_content_grid\"\\x3e\\v\\0\\&amp;</table>',"
+                + "'stateObject':{'selection':'','callbackState':'abc','groupLevelState':{},'keys':[],},"
+                + "'when':new Date(2024, 0, 31),'missing':undefined, /* note */ 'n':0x1F},'id':0})";
+        DecodeResult r = dec.decode(resp(body));
+        assertTrue(r.warnings().isEmpty(), r.warnings().toString());
+        String tree = TreeText.render(r.root());
+        assertTrue(tree.contains("<table id=\\\"ctl00_content_grid\\\">"), tree);
+        assertTrue(tree.contains("callbackState"), tree);
+        assertTrue(tree.contains("new Date(2024, 0, 31)"), tree);
+        assertTrue(r.summary().startsWith("Callback result #0"), r.summary());
+
+        // Lossy conversions (Date, undefined, hex) are not offered for editing.
+        assertTrue(docs(resp(body)).isEmpty());
+    }
+
+    @Test
+    void jsEscapedLiteralIsEditable() throws Exception {
+        String body = "0|/*DX*/({'id':2,'result':{'html':'\\x3cb\\x3eHi\\x3c/b\\x3e','keys':['a',]}})";
+        EditableDocument d = docs(resp(body)).get(0);
+        assertTrue(d.text().contains("\"html\": \"<b>Hi</b>\""), d.text());
+        assertArrayEquals(body.getBytes(StandardCharsets.UTF_8), d.encode(d.text()).body());
+        String out = new String(d.encode(d.text().replace("Hi", "Bye")).body(), StandardCharsets.UTF_8);
+        assertEquals("0|/*DX*/({\"id\":2,\"result\":{\"html\":\"<b>Bye</b>\",\"keys\":[\"a\"]}})", out);
+    }
+
+    @Test
+    void closingParenAfterLiteral() throws Exception {
+        DecodeResult r = dec.decode(resp("s/*DX*/({'id':3,'result':'\\x41'}); foo()"));
+        assertTrue(TreeText.render(r.root()).contains("A"));
+        assertEquals(List.of("Unexpected text after the DX literal: ; foo()"), r.warnings());
+    }
+
+    @Test
+    void jsLiteralParser() {
+        assertEquals("{\"a\":\"\\u000b\",\"b\":[1,2.5,-3]}", JsLiteral.parse("{a:'\\v',\"b\":[1,2.5,-3,],}").value().toString());
+        assertFalse(JsLiteral.parse("{a:1}").lossy());
+        assertTrue(JsLiteral.parse("{a:.5}").lossy());
+        assertEquals("\"\\uD83D\\uDE00x\"", JsLiteral.parse("'\\u{1F600}\\\nx'").value().toString().replace("😀", "\\uD83D\\uDE00"));
+        assertNull(JsLiteral.parse("{a:function(){}}"));
+        assertNull(JsLiteral.parse("{a:'unterminated}"));
+        assertNull(JsLiteral.parse("{a:1} extra"));
+        assertNull(JsLiteral.parse("[".repeat(10000)));
+    }
 }
