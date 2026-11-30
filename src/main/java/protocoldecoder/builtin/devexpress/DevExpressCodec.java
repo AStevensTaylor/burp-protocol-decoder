@@ -302,7 +302,13 @@ public final class DevExpressCodec implements MessageCodec {
         if (close <= open) return List.of();
         String literal = text.substring(open + 1, close);
         JsonElement e = JsonTree.parseLenient(literal);
-        if (e == null) return List.of();
+        if (e == null) {
+            // Only offer JS-only literals for editing when the JSON form means the same thing to the page.
+            JsLiteral.Result js = JsLiteral.parsePrefix(text, open + 1);
+            if (js == null || js.lossy() || !text.substring(js.end()).stripLeading().startsWith(")")) return List.of();
+            e = js.value();
+            close = text.indexOf(')', js.end());
+        }
         String pretty;
         try {
             pretty = PRETTY.toJson(e);

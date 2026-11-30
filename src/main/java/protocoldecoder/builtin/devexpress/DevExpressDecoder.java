@@ -253,9 +253,18 @@ public final class DevExpressDecoder implements ProtocolDecoder {
         if (close <= open) throw new DecodeException("Unterminated /*DX*/( … ) literal");
         String literal = text.substring(open + 1, close).strip();
         String trailing = text.substring(close + 1).strip();
-        if (!trailing.isEmpty() && !trailing.equals(";")) warnings.add("Unexpected text after the DX literal: " + Codecs.truncate(trailing, 80));
 
         JsonElement e = JsonTree.parseLenient(literal);
+        if (e == null) {
+            // JS-only syntax (\xHH escapes, new Date(…), trailing commas…), or a ')' after the literal.
+            JsLiteral.Result js = JsLiteral.parsePrefix(text, open + 1);
+            String rest = js == null ? "" : text.substring(js.end()).stripLeading();
+            if (rest.startsWith(")")) {
+                e = js.value();
+                trailing = rest.substring(1).strip();
+            }
+        }
+        if (!trailing.isEmpty() && !trailing.equals(";")) warnings.add("Unexpected text after the DX literal: " + Codecs.truncate(trailing, 80));
         if (e == null) {
             warnings.add("Could not parse the DX literal as a JavaScript object; showing raw text");
             root.add(DecodedNode.leaf("Literal", literal));
