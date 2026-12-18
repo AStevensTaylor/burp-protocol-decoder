@@ -25,7 +25,7 @@ repositories {
 
 dependencies {
     compileOnly("net.portswigger.burp.extensions:montoya-api:2026.7")
-    implementation("org.mozilla:rhino:1.9.2")
+    implementation("org.mozilla:rhino:1.9.3")
     implementation("com.google.code.gson:gson:2.15.0")
 
     testImplementation("net.portswigger.burp.extensions:montoya-api:2026.7")
